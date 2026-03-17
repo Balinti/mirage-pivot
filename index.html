@@ -1,0 +1,1141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Mirage Pivot - Free HTML5 Game</title>
+  <meta name="description" content="Play Mirage Pivot - Swipe to tilt a floating oasis plank, bouncing falling scarabs into matching color jars to chain combos.">
+  <meta name="keywords" content="hyper-casual game, browser game, mirage game, free online game, scarab, oasis, puzzle">
+  <meta property="og:title" content="Mirage Pivot — Free Browser Game">
+  <meta property="og:description" content="Can you beat 50 points? Tilt the plank, bounce scarabs into matching jars. Play free, no download.">
+  <meta property="og:image" content="https://balinti.github.io/mirage-pivot/preview.png">
+  <meta property="og:url" content="https://balinti.github.io/mirage-pivot/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Mirage Pivot">
+  <meta name="twitter:description" content="Can you beat 50 points? Tilt the plank and bounce scarabs into matching color jars!">
+  <meta name="twitter:image" content="https://balinti.github.io/mirage-pivot/preview.png">
+  <link rel="canonical" href="https://balinti.github.io/mirage-pivot/">
+  <meta name="theme-color" content="#1a0a2e">
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #0d0618;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      overflow-x: hidden;
+    }
+    #wrapper {
+      width: 100%;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      background: linear-gradient(180deg, #1a0a2e 0%, #0d1a2e 50%, #0a1a14 100%);
+    }
+    #score-bar {
+      width: 100%;
+      padding: 10px 16px 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: #fff;
+      font-size: 14px;
+      opacity: 0.85;
+    }
+    #score-bar span { font-weight: 600; }
+    #score-val { font-size: 20px; color: #ffd77a; }
+    #best-val { font-size: 14px; color: #a0c4ff; }
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 420px;
+      touch-action: none;
+      cursor: pointer;
+    }
+    #below-canvas {
+      width: 100%;
+      padding: 10px 16px;
+      text-align: center;
+      color: rgba(255,255,255,0.35);
+      font-size: 12px;
+      min-height: 60px;
+    }
+    #ad-area {
+      width: 100%;
+      padding: 8px 0;
+      text-align: center;
+      min-height: 60px;
+    }
+    ins.adsbygoogle { display: block; }
+  </style>
+</head>
+<body>
+<div id="wrapper">
+  <div id="score-bar">
+    <span>SCORE <span id="score-val">0</span></span>
+    <span>BEST <span id="best-val">0</span></span>
+  </div>
+  <canvas id="c"></canvas>
+  <div id="below-canvas">Tilt the plank · Bounce scarabs · Match the jars</div>
+  <div id="ad-area">
+    <ins class="adsbygoogle"
+         style="display:block"
+         data-ad-client="ca-pub-4099346100621490"
+         data-ad-slot="auto"
+         data-ad-format="auto"
+         data-full-width-responsive="true"></ins>
+    <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+  </div>
+</div>
+<script>
+(function(){
+'use strict';
+
+// ─── Canvas setup ────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const wrapper = document.getElementById('wrapper');
+const scoreEl = document.getElementById('score-val');
+const bestEl = document.getElementById('best-val');
+
+let W = 420, H = 680;
+let DPR = 1;
+
+function resize() {
+  const rect = wrapper.getBoundingClientRect();
+  W = Math.min(rect.width, 420);
+  H = Math.min(window.innerHeight - 80, 750);
+  H = Math.max(H, 500);
+  DPR = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.width = W * DPR;
+  canvas.height = H * DPR;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ─── Persistence ─────────────────────────────────────────────────────────────
+const TODAY = new Date().toISOString().slice(0,10);
+const LS_KEY = 'mirage-pivot-best';
+const LS_DAILY = 'mirage-pivot-daily-' + TODAY;
+
+function loadBest() {
+  return parseInt(localStorage.getItem(LS_KEY) || '0', 10);
+}
+function loadDailyBest() {
+  return parseInt(localStorage.getItem(LS_DAILY) || '0', 10);
+}
+function saveBest(s) {
+  const prev = loadBest();
+  if (s > prev) localStorage.setItem(LS_KEY, s);
+  const dprev = loadDailyBest();
+  if (s > dprev) localStorage.setItem(LS_DAILY, s);
+}
+
+// ─── Colors / theme ──────────────────────────────────────────────────────────
+const JAR_COLORS = [
+  { h: 180, s: 100, l: 62, name: 'cyan'    },
+  { h: 52,  s: 100, l: 60, name: 'yellow'  },
+  { h: 300, s: 90,  l: 65, name: 'magenta' },
+  { h: 130, s: 100, l: 58, name: 'green'   },
+];
+function jarCss(idx, a=1) {
+  const c = JAR_COLORS[idx];
+  return `hsla(${c.h},${c.s}%,${c.l}%,${a})`;
+}
+
+// ─── State ────────────────────────────────────────────────────────────────────
+let state = 'start'; // 'start' | 'playing' | 'gameover'
+let score = 0;
+let bestScore = loadBest();
+let dailyBest = loadDailyBest();
+let hue = 200; // bg hue cycling
+let shakeMag = 0;
+let shakeX = 0, shakeY = 0;
+let sessionCount = 0;
+
+// ─── Plank ────────────────────────────────────────────────────────────────────
+// The plank is a horizontal bar. Its tilt angle changes on tap.
+// Scarabs fall, hit the plank, and bounce toward the matching jar.
+let plank = {
+  cx: 0, cy: 0,
+  w: 160, h: 14,
+  angle: 0,       // current tilt in radians (±max)
+  targetAngle: 0, // flips each tap
+  maxAngle: Math.PI / 6, // 30 degrees
+  speed: 6,       // radians/sec for interpolation
+};
+
+// ─── Jars ─────────────────────────────────────────────────────────────────────
+// 4 jars at bottom, each has a color index
+let jars = [];
+function initJars() {
+  jars = [];
+  const jarW = 50, jarH = 64;
+  const totalW = 4 * jarW + 3 * 10;
+  const startX = (W - totalW) / 2;
+  const jarY = H - jarH - 20;
+  for (let i = 0; i < 4; i++) {
+    jars.push({
+      x: startX + i * (jarW + 10),
+      y: jarY,
+      w: jarW,
+      h: jarH,
+      colorIdx: i,
+      fillLevel: 0, // 0..1
+      flash: 0,
+      shatter: 0,
+    });
+  }
+}
+
+// ─── Scarabs ──────────────────────────────────────────────────────────────────
+let scarabs = [];
+let nextScarabTime = 0;
+let spawnGap = 1800;
+let maxSimultaneous = 1;
+
+function spawnScarab() {
+  const colorIdx = Math.floor(Math.random() * 4);
+  scarabs.push({
+    x: W / 2 + (Math.random() - 0.5) * 40,
+    y: -24,
+    r: 13,
+    colorIdx,
+    vx: (Math.random() - 0.5) * 40,
+    vy: 0,
+    bounced: false,
+    dead: false,
+    alpha: 1,
+    rotation: Math.random() * Math.PI * 2,
+    rotSpeed: (Math.random() - 0.5) * 4,
+    phase: 'falling', // 'falling' | 'bouncing' | 'landing'
+    fallDuration: 0,
+    haloFlash: 0,
+  });
+}
+
+// ─── Particles ────────────────────────────────────────────────────────────────
+let particles = [];
+
+function burst(x, y, colorIdx, count=22, haloColor=null) {
+  const base = haloColor || jarCss(colorIdx);
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = 60 + Math.random() * 140;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      r: 2 + Math.random() * 4,
+      life: 1, decay: 0.02 + Math.random() * 0.03,
+      color: base,
+      g: 80,
+    });
+  }
+}
+
+function missBurst(x, y) {
+  for (let i = 0; i < 18; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd = 40 + Math.random() * 100;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      r: 2 + Math.random() * 3,
+      life: 1, decay: 0.03 + Math.random() * 0.04,
+      color: 'hsl(0,90%,60%)',
+      g: 60,
+    });
+  }
+}
+
+// ambient sand motes
+let motes = [];
+function initMotes() {
+  motes = [];
+  for (let i = 0; i < 28; i++) {
+    motes.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      vx: (Math.random() - 0.5) * 12,
+      vy: -4 - Math.random() * 8,
+      r: 1 + Math.random() * 2,
+      life: Math.random(),
+      decay: 0.003 + Math.random() * 0.005,
+      color: `hsl(${40 + Math.random()*20},80%,70%)`,
+    });
+  }
+}
+
+// ─── Combo / scoring ──────────────────────────────────────────────────────────
+let combo = 0;
+let comboFlash = 0;
+let milestoneText = '';
+let milestoneTimer = 0;
+const MILESTONES = [10, 25, 50, 75, 100];
+let reachedMilestones = new Set();
+
+function getMultiplier() {
+  if (combo >= 10) return 4;
+  if (combo >= 6)  return 3;
+  if (combo >= 3)  return 2;
+  return 1;
+}
+
+function addScore(pts) {
+  const mult = getMultiplier();
+  score += pts * mult;
+  scoreEl.textContent = score;
+  // check milestones
+  for (const m of MILESTONES) {
+    if (score >= m && !reachedMilestones.has(m)) {
+      reachedMilestones.add(m);
+      milestoneText = `🏆 ${m} Points!`;
+      milestoneTimer = 2.2;
+      burst(W/2, H/2, 1, 30);
+      burst(W/2, H/2, 0, 20);
+    }
+  }
+}
+
+// ─── Misses / lives ───────────────────────────────────────────────────────────
+let lives = 3;
+let missFlash = 0;
+
+// ─── Difficulty ───────────────────────────────────────────────────────────────
+function getDifficulty() {
+  // fall speed, spawn gap
+  const s = score;
+  let fallDur = Math.max(700, 1900 - s * 16);
+  let gap = Math.max(500, spawnGap - s * 8);
+  let max = s >= 25 ? 2 : 1;
+  return { fallDur, gap, max };
+}
+
+// ─── Game flow ───────────────────────────────────────────────────────────────
+function initGame() {
+  score = 0;
+  combo = 0;
+  lives = 3;
+  shakeMag = 0;
+  scarabs = [];
+  particles = [];
+  reachedMilestones = new Set();
+  milestoneText = '';
+  milestoneTimer = 0;
+  missFlash = 0;
+  comboFlash = 0;
+  spawnGap = 1800;
+
+  plank.cx = W / 2;
+  plank.cy = H * 0.52;
+  plank.angle = 0;
+  plank.targetAngle = 0;
+
+  initJars();
+  initMotes();
+
+  nextScarabTime = performance.now() + 800;
+  bestScore = loadBest();
+  dailyBest = loadDailyBest();
+  scoreEl.textContent = '0';
+  bestEl.textContent = bestScore;
+}
+
+function startGame() {
+  sessionCount++;
+  state = 'playing';
+  initGame();
+}
+
+function triggerGameOver() {
+  state = 'gameover';
+  shakeMag = 14;
+  saveBest(score);
+  bestScore = loadBest();
+  dailyBest = loadDailyBest();
+  bestEl.textContent = bestScore;
+  // missBurst on all scarabs
+  for (const s of scarabs) missBurst(s.x, s.y);
+  scarabs = [];
+}
+
+// ─── Input ───────────────────────────────────────────────────────────────────
+function handleTap() {
+  if (state === 'start') { startGame(); return; }
+  if (state === 'gameover') { startGame(); return; }
+  // playing: flip plank tilt direction
+  plank.targetAngle = -plank.targetAngle || plank.maxAngle;
+  // alternate
+  if (plank.targetAngle === plank.maxAngle) plank.targetAngle = -plank.maxAngle;
+  else plank.targetAngle = plank.maxAngle;
+}
+
+// We track the last target to toggle properly
+let tiltSide = 1; // 1 = right tilt, -1 = left tilt
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (state === 'start') { startGame(); return; }
+  if (state === 'gameover') { startGame(); return; }
+  // Flip plank tilt
+  tiltSide *= -1;
+  plank.targetAngle = tiltSide * plank.maxAngle;
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    if (state === 'start') { startGame(); return; }
+    if (state === 'gameover') { startGame(); return; }
+    tiltSide *= -1;
+    plank.targetAngle = tiltSide * plank.maxAngle;
+  }
+});
+
+// Share
+function shareScore() {
+  const url = location.href.split('?')[0] + '?target=' + score;
+  const text = `I scored ${score} in Mirage Pivot! Can you beat it? ${url}`;
+  if (navigator.share) {
+    navigator.share({ title: 'Mirage Pivot', text, url }).catch(()=>{});
+  } else {
+    navigator.clipboard.writeText(text).then(()=>{
+      showToast('Score copied!');
+    }).catch(()=>{});
+  }
+}
+
+// challenge target from URL
+const urlTarget = parseInt(new URLSearchParams(location.search).get('target') || '0', 10);
+
+// ─── Toast ───────────────────────────────────────────────────────────────────
+let toastText = '';
+let toastTimer = 0;
+function showToast(t) { toastText = t; toastTimer = 2; }
+
+// ─── Share button hit area ────────────────────────────────────────────────────
+let shareBtn = null; // {x,y,w,h}
+let playAgainBtn = null;
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (state !== 'gameover') return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (W / rect.width);
+  const my = (e.clientY - rect.top) * (H / rect.height);
+  if (shareBtn && mx >= shareBtn.x && mx <= shareBtn.x + shareBtn.w &&
+      my >= shareBtn.y && my <= shareBtn.y + shareBtn.h) {
+    shareScore();
+  }
+}, true);
+
+// ─── Plank physics helpers ────────────────────────────────────────────────────
+// Transform a point from plank-local to world coords
+function plankToWorld(lx, ly) {
+  const cos = Math.cos(plank.angle);
+  const sin = Math.sin(plank.angle);
+  return {
+    x: plank.cx + lx * cos - ly * sin,
+    y: plank.cy + lx * sin + ly * cos,
+  };
+}
+
+// Get plank normal (perpendicular, pointing up-ish)
+function plankNormal() {
+  const sin = Math.sin(plank.angle);
+  const cos = Math.cos(plank.angle);
+  // normal to plank surface (rotated 90° from plank direction)
+  return { x: -sin, y: -cos }; // points "up" relative to plank
+}
+
+// Reflect velocity off plank surface and direct toward matching jar
+function reflectOffPlank(scarab) {
+  const n = plankNormal();
+  // Reflect velocity
+  const dot = scarab.vx * n.x + scarab.vy * n.y;
+  scarab.vx = scarab.vx - 2 * dot * n.x;
+  scarab.vy = scarab.vy - 2 * dot * n.y;
+  // Ensure upward component removed (bounce downward to jar)
+  // Actually we want to guide scarab toward matching jar
+  const jar = jars[scarab.colorIdx];
+  const jarCX = jar.x + jar.w / 2;
+  // Bias horizontal velocity toward jar
+  const dx = jarCX - scarab.x;
+  scarab.vx = scarab.vx * 0.3 + dx * 0.5;
+  scarab.vy = Math.abs(scarab.vy) * 1.1 + 60; // bounce down toward jars
+  scarab.bounced = true;
+  scarab.phase = 'bouncing';
+}
+
+// ─── Collision: scarab vs plank ───────────────────────────────────────────────
+function checkPlankCollision(sc, dt) {
+  if (sc.bounced) return;
+  // Transform scarab into plank local coords
+  const dx = sc.x - plank.cx;
+  const dy = sc.y - plank.cy;
+  const cos = Math.cos(-plank.angle);
+  const sin = Math.sin(-plank.angle);
+  const lx = dx * cos - dy * sin;
+  const ly = dx * sin + dy * cos;
+
+  // plank half-extents: hw = plank.w/2, hh = plank.h/2
+  const hw = plank.w / 2 + sc.r;
+  const hh = plank.h / 2 + sc.r;
+
+  if (lx >= -hw && lx <= hw && ly >= -hh && ly <= hh) {
+    // Hit! reflect
+    reflectOffPlank(sc);
+    // Small bounce particles
+    burst(sc.x, sc.y, sc.colorIdx, 8);
+    shakeMag = 3;
+  }
+}
+
+// ─── Collision: scarab vs jar ─────────────────────────────────────────────────
+function checkJarCollision(sc) {
+  for (let i = 0; i < jars.length; i++) {
+    const jar = jars[i];
+    const jcx = jar.x + jar.w / 2;
+    const jcy = jar.y + jar.h / 2;
+    // Landing zone: top opening of jar
+    const topY = jar.y + 8; // slight margin
+    if (sc.y + sc.r >= topY && sc.y - sc.r <= jar.y + jar.h &&
+        sc.x >= jar.x && sc.x <= jar.x + jar.w) {
+      sc.dead = true;
+      if (i === sc.colorIdx) {
+        // Match!
+        combo++;
+        comboFlash = 0.6;
+        addScore(1);
+        jar.fillLevel = Math.min(1, jar.fillLevel + 0.18);
+        jar.flash = 0.5;
+        burst(jcx, jar.y + 10, i, 22);
+        shakeMag = 3;
+      } else {
+        // Wrong jar
+        combo = 0;
+        lives--;
+        missFlash = 0.7;
+        jar.shatter = 0.5;
+        missBurst(jcx, jar.y + 10);
+        shakeMag = 10;
+        if (lives <= 0) {
+          // small delay for death anim
+          setTimeout(triggerGameOver, 300);
+        }
+      }
+      return;
+    }
+  }
+}
+
+// ─── Update ──────────────────────────────────────────────────────────────────
+let lastTime = 0;
+
+function update(ts) {
+  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  lastTime = ts;
+
+  // HSL hue cycling
+  hue = (hue + dt * 8) % 360;
+
+  // Screen shake
+  if (shakeMag > 0.1) {
+    shakeX = (Math.random() - 0.5) * 2 * shakeMag;
+    shakeY = (Math.random() - 0.5) * 2 * shakeMag;
+    shakeMag *= 0.82;
+  } else { shakeX = 0; shakeY = 0; shakeMag = 0; }
+
+  // Timers
+  if (comboFlash > 0) comboFlash -= dt;
+  if (missFlash > 0) missFlash -= dt;
+  if (milestoneTimer > 0) milestoneTimer -= dt;
+  if (toastTimer > 0) toastTimer -= dt;
+
+  if (state !== 'playing') return;
+
+  // Plank angle interpolation
+  const diff = plank.targetAngle - plank.angle;
+  plank.angle += diff * Math.min(1, plank.speed * dt * 3);
+
+  // Jar flash decay
+  for (const j of jars) {
+    if (j.flash > 0) j.flash -= dt * 2;
+    if (j.shatter > 0) j.shatter -= dt * 2;
+  }
+
+  // Spawn scarabs
+  const { fallDur, gap, max } = getDifficulty();
+  spawnGap = gap;
+  maxSimultaneous = max;
+  const activeScarabs = scarabs.filter(s => !s.dead && s.phase === 'falling').length;
+  if (ts >= nextScarabTime && activeScarabs < maxSimultaneous) {
+    spawnScarab();
+    nextScarabTime = ts + spawnGap;
+  }
+
+  // Update scarabs
+  for (const sc of scarabs) {
+    if (sc.dead) {
+      sc.alpha -= dt * 3;
+      continue;
+    }
+    // gravity
+    sc.vy += 220 * dt;
+    sc.vx *= 0.995;
+    sc.x += sc.vx * dt;
+    sc.y += sc.vy * dt;
+    sc.rotation += sc.rotSpeed * dt;
+    if (sc.haloFlash > 0) sc.haloFlash -= dt * 2;
+
+    // Clamp x
+    if (sc.x < sc.r) { sc.x = sc.r; sc.vx = Math.abs(sc.vx); }
+    if (sc.x > W - sc.r) { sc.x = W - sc.r; sc.vx = -Math.abs(sc.vx); }
+
+    // Plank collision (only if still falling and above plank)
+    if (!sc.bounced && sc.y + sc.r >= plank.cy - plank.h) {
+      checkPlankCollision(sc, dt);
+    }
+
+    // Jar collision (only if bounced or below plank)
+    if (sc.y >= plank.cy + 30) {
+      checkJarCollision(sc);
+    }
+
+    // Miss: fell off screen
+    if (sc.y > H + 30 && !sc.dead) {
+      sc.dead = true;
+      combo = 0;
+      lives--;
+      missFlash = 0.7;
+      missBurst(sc.x, H - 20);
+      shakeMag = 10;
+      if (lives <= 0) {
+        setTimeout(triggerGameOver, 300);
+      }
+    }
+  }
+
+  // Clean dead scarabs
+  scarabs = scarabs.filter(s => s.alpha > 0 || !s.dead);
+
+  // Update particles
+  for (const p of particles) {
+    p.life -= p.decay;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += (p.g || 0) * dt;
+    p.vx *= 0.97;
+  }
+  particles = particles.filter(p => p.life > 0);
+
+  // Update motes
+  for (const m of motes) {
+    m.life -= m.decay;
+    m.x += m.vx * dt;
+    m.y += m.vy * dt;
+    if (m.life <= 0) {
+      m.x = Math.random() * W;
+      m.y = H + 10;
+      m.life = 0.5 + Math.random() * 0.5;
+      m.vy = -4 - Math.random() * 8;
+      m.vx = (Math.random() - 0.5) * 12;
+    }
+  }
+}
+
+// ─── Draw helpers ─────────────────────────────────────────────────────────────
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// ─── Draw ─────────────────────────────────────────────────────────────────────
+function draw(ts) {
+  ctx.save();
+  ctx.translate(shakeX, shakeY);
+
+  // Background
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrad.addColorStop(0, `hsl(${(hue+40)%360},60%,8%)`);
+  bgGrad.addColorStop(0.5, `hsl(${(hue+80)%360},50%,5%)`);
+  bgGrad.addColorStop(1, `hsl(${(hue+120)%360},55%,6%)`);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Desert horizon shimmer
+  const shimGrad = ctx.createLinearGradient(0, H * 0.55, 0, H * 0.7);
+  shimGrad.addColorStop(0, `hsla(${(hue+30)%360},70%,50%,0.04)`);
+  shimGrad.addColorStop(1, `hsla(${(hue+50)%360},80%,40%,0.0)`);
+  ctx.fillStyle = shimGrad;
+  ctx.fillRect(0, H * 0.55, W, H * 0.2);
+
+  // Sand dunes at bottom
+  ctx.save();
+  ctx.globalAlpha = 0.18;
+  ctx.fillStyle = `hsl(${(hue+20)%360},60%,40%)`;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  ctx.bezierCurveTo(W*0.2, H-30, W*0.4, H-50, W*0.5, H-35);
+  ctx.bezierCurveTo(W*0.6, H-20, W*0.8, H-40, W, H-25);
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Motes
+  for (const m of motes) {
+    ctx.globalAlpha = m.life * 0.5;
+    ctx.fillStyle = m.color;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Particles
+  for (const p of particles) {
+    ctx.globalAlpha = p.life * 0.9;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  if (state === 'playing' || state === 'gameover') {
+    drawJars();
+    drawPlank();
+    drawScarabs();
+    drawHUD();
+  }
+
+  if (state === 'start') drawStart();
+  if (state === 'gameover') drawGameOver(ts);
+
+  // Milestone text
+  if (milestoneTimer > 0) {
+    const a = Math.min(1, milestoneTimer * 2);
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#ffd77a';
+    ctx.font = `bold ${Math.round(W * 0.07)}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.fillText(milestoneText, W / 2, H * 0.38);
+    ctx.globalAlpha = 1;
+  }
+
+  // Toast
+  if (toastTimer > 0) {
+    ctx.globalAlpha = Math.min(1, toastTimer);
+    ctx.fillStyle = 'rgba(0,0,0,0.7)';
+    roundRect(W/2 - 90, H/2 - 20, 180, 40, 10);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '14px system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText(toastText, W/2, H/2 + 5);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+}
+
+function drawJars() {
+  for (const jar of jars) {
+    const cx = jar.x + jar.w / 2;
+    const color = jarCss(jar.colorIdx);
+    const flashA = Math.max(0, jar.flash);
+    const shatterA = Math.max(0, jar.shatter);
+
+    // Shatter effect
+    if (shatterA > 0) {
+      ctx.globalAlpha = shatterA;
+      ctx.strokeStyle = 'hsl(0,90%,60%)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 + shatterA;
+        const len = 15 + Math.random() * 10;
+        ctx.beginPath();
+        ctx.moveTo(cx, jar.y + jar.h / 2);
+        ctx.lineTo(cx + Math.cos(ang) * len, jar.y + jar.h / 2 + Math.sin(ang) * len);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Jar glow on flash
+    if (flashA > 0) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 20 * flashA;
+    }
+
+    // Jar body
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.5;
+    ctx.fillStyle = `hsla(${JAR_COLORS[jar.colorIdx].h},${JAR_COLORS[jar.colorIdx].s}%,${JAR_COLORS[jar.colorIdx].l}%,0.08)`;
+    roundRect(jar.x + 4, jar.y, jar.w - 8, jar.h, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fill level
+    if (jar.fillLevel > 0) {
+      const fh = (jar.h - 8) * jar.fillLevel;
+      ctx.fillStyle = `hsla(${JAR_COLORS[jar.colorIdx].h},${JAR_COLORS[jar.colorIdx].s}%,${JAR_COLORS[jar.colorIdx].l}%,0.4)`;
+      roundRect(jar.x + 6, jar.y + jar.h - 4 - fh, jar.w - 12, fh, 4);
+      ctx.fill();
+    }
+
+    // Jar mouth / opening
+    ctx.fillStyle = `hsla(${JAR_COLORS[jar.colorIdx].h},${JAR_COLORS[jar.colorIdx].s}%,${JAR_COLORS[jar.colorIdx].l}%,0.5)`;
+    ctx.fillRect(jar.x + 2, jar.y - 4, jar.w - 4, 6);
+
+    // Color label dot
+    ctx.beginPath();
+    ctx.arc(cx, jar.y + jar.h - 12, 5, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.shadowColor = 'transparent';
+  }
+}
+
+function drawPlank() {
+  ctx.save();
+  ctx.translate(plank.cx, plank.cy);
+  ctx.rotate(plank.angle);
+
+  // Plank shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  roundRect(-plank.w/2 + 3, -plank.h/2 + 3, plank.w, plank.h, 5);
+  ctx.fill();
+
+  // Plank body — oasis wood grain look
+  const pGrad = ctx.createLinearGradient(-plank.w/2, -plank.h/2, -plank.w/2, plank.h/2);
+  pGrad.addColorStop(0, '#c8a36e');
+  pGrad.addColorStop(0.5, '#a0784a');
+  pGrad.addColorStop(1, '#7a5530');
+  ctx.fillStyle = pGrad;
+  roundRect(-plank.w/2, -plank.h/2, plank.w, plank.h, 5);
+  ctx.fill();
+
+  // Grain lines
+  ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+  ctx.lineWidth = 1;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(-plank.w/2, i * 3);
+    ctx.lineTo(plank.w/2, i * 3);
+    ctx.stroke();
+  }
+
+  // Edge highlight
+  ctx.strokeStyle = 'rgba(255,220,150,0.5)';
+  ctx.lineWidth = 1.5;
+  roundRect(-plank.w/2, -plank.h/2, plank.w, plank.h, 5);
+  ctx.stroke();
+
+  // Center gem
+  ctx.beginPath();
+  ctx.arc(0, 0, 5, 0, Math.PI * 2);
+  ctx.fillStyle = `hsl(${hue},90%,70%)`;
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawScarab(sc) {
+  ctx.save();
+  ctx.translate(sc.x, sc.y);
+  ctx.rotate(sc.rotation);
+  ctx.globalAlpha = sc.alpha;
+
+  const r = sc.r;
+  const col = jarCss(sc.colorIdx);
+  const c = JAR_COLORS[sc.colorIdx];
+
+  // Glow
+  ctx.shadowColor = col;
+  ctx.shadowBlur = 10 + (sc.haloFlash || 0) * 8;
+
+  // Body
+  ctx.fillStyle = `hsl(${c.h},${c.s}%,${c.l * 0.6}%)`;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r, r * 1.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Shell segments
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r, r * 1.2, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Wing line
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 1.1);
+  ctx.lineTo(0, r * 1.1);
+  ctx.stroke();
+
+  // Legs (3 each side)
+  ctx.lineWidth = 1;
+  for (let i = -1; i <= 1; i++) {
+    const ly = i * r * 0.5;
+    ctx.beginPath();
+    ctx.moveTo(-r, ly);
+    ctx.lineTo(-r * 1.8, ly - r * 0.3);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(r, ly);
+    ctx.lineTo(r * 1.8, ly - r * 0.3);
+    ctx.stroke();
+  }
+
+  // Head
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 1.2, r * 0.5, r * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
+  ctx.restore();
+}
+
+function drawScarabs() {
+  for (const sc of scarabs) {
+    drawScarab(sc);
+  }
+}
+
+function drawHUD() {
+  // Lives (hearts)
+  const heartSize = 14;
+  const heartPad = 4;
+  const heartsW = 3 * heartSize + 2 * heartPad;
+  let hx = W / 2 - heartsW / 2;
+  const hy = 18;
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i < lives ? 'hsl(0,90%,60%)' : 'rgba(255,255,255,0.15)';
+    if (i < lives && missFlash > 0 && i === lives - 1) {
+      ctx.globalAlpha = 0.3 + Math.sin(missFlash * 20) * 0.5;
+    }
+    drawHeart(hx + i * (heartSize + heartPad), hy, heartSize);
+    ctx.globalAlpha = 1;
+  }
+
+  // Combo
+  if (combo >= 3) {
+    const mult = getMultiplier();
+    const a = Math.min(1, 0.6 + comboFlash);
+    ctx.globalAlpha = a;
+    ctx.font = `bold ${Math.round(W * 0.055)}px system-ui`;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = `hsl(${(hue+60)%360},100%,70%)`;
+    ctx.fillText(`×${mult} COMBO`, W - 12, 28);
+    ctx.textAlign = 'left';
+    ctx.font = `${Math.round(W * 0.032)}px system-ui`;
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText(`streak ${combo}`, W - 12 - ctx.measureText(`×${mult} COMBO`).width - 4, 28);
+    ctx.globalAlpha = 1;
+  }
+
+  // Challenge target
+  if (urlTarget > 0 && score < urlTarget) {
+    ctx.font = `${Math.round(W * 0.033)}px system-ui`;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,220,120,0.6)';
+    ctx.fillText(`Beat ${urlTarget} to win!`, W / 2, H - jars[0].h - 32);
+  }
+}
+
+function drawHeart(x, y, size) {
+  ctx.save();
+  ctx.translate(x + size/2, y + size/2);
+  const s = size / 2;
+  ctx.beginPath();
+  ctx.moveTo(0, s * 0.3);
+  ctx.bezierCurveTo(-s, -s * 0.3, -s * 1.2, s * 1.0, 0, s * 1.2);
+  ctx.bezierCurveTo(s * 1.2, s * 1.0, s, -s * 0.3, 0, s * 0.3);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawStart() {
+  // Panel
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  roundRect(W * 0.08, H * 0.22, W * 0.84, H * 0.5, 20);
+  ctx.fill();
+  ctx.strokeStyle = `hsl(${hue},80%,55%)`;
+  ctx.lineWidth = 2;
+  roundRect(W * 0.08, H * 0.22, W * 0.84, H * 0.5, 20);
+  ctx.stroke();
+
+  // Title
+  ctx.textAlign = 'center';
+  ctx.fillStyle = `hsl(${(hue+40)%360},100%,80%)`;
+  ctx.font = `bold ${Math.round(W * 0.13)}px system-ui`;
+  ctx.shadowColor = `hsl(${hue},100%,60%)`;
+  ctx.shadowBlur = 20;
+  ctx.fillText('MIRAGE', W / 2, H * 0.35);
+  ctx.fillStyle = `hsl(${(hue+80)%360},100%,75%)`;
+  ctx.fillText('PIVOT', W / 2, H * 0.44);
+  ctx.shadowBlur = 0;
+
+  // Tagline
+  ctx.font = `${Math.round(W * 0.038)}px system-ui`;
+  ctx.fillStyle = 'rgba(255,255,255,0.6)';
+  ctx.fillText('Tilt the plank · Bounce scarabs · Match jars', W / 2, H * 0.52);
+
+  // Best score
+  if (bestScore > 0) {
+    ctx.font = `${Math.round(W * 0.038)}px system-ui`;
+    ctx.fillStyle = '#a0c4ff';
+    ctx.fillText(`Best: ${bestScore}  Daily: ${dailyBest}`, W / 2, H * 0.57);
+  }
+
+  if (urlTarget > 0) {
+    ctx.font = `bold ${Math.round(W * 0.04)}px system-ui`;
+    ctx.fillStyle = '#ffd77a';
+    ctx.fillText(`Challenge: Beat ${urlTarget}!`, W / 2, H * 0.62);
+  }
+
+  // Tap prompt (pulsing)
+  const pulse = 0.6 + 0.4 * Math.sin(Date.now() / 400);
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${Math.round(W * 0.05)}px system-ui`;
+  ctx.fillText('TAP TO START', W / 2, H * 0.69);
+  ctx.globalAlpha = 1;
+}
+
+function drawGameOver(ts) {
+  // Darken
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, 0, W, H);
+
+  const panelX = W * 0.07;
+  const panelY = H * 0.16;
+  const panelW = W * 0.86;
+  const panelH = H * 0.66;
+
+  ctx.fillStyle = 'rgba(10,6,30,0.92)';
+  roundRect(panelX, panelY, panelW, panelH, 20);
+  ctx.fill();
+  ctx.strokeStyle = `hsl(${hue},80%,55%)`;
+  ctx.lineWidth = 2;
+  roundRect(panelX, panelY, panelW, panelH, 20);
+  ctx.stroke();
+
+  const cx = W / 2;
+  let y = panelY + 36;
+
+  // Game Over title
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'hsl(0,90%,65%)';
+  ctx.font = `bold ${Math.round(W * 0.07)}px system-ui`;
+  ctx.fillText('GAME OVER', cx, y); y += 48;
+
+  // Score
+  ctx.fillStyle = '#ffd77a';
+  ctx.font = `bold ${Math.round(W * 0.14)}px system-ui`;
+  ctx.fillText(score, cx, y); y += 14;
+
+  // Best comparison
+  const newBest = score >= bestScore && bestScore > 0 || (score > 0 && bestScore === score);
+  ctx.font = `${Math.round(W * 0.038)}px system-ui`;
+  if (score > 0 && score >= loadBest()) {
+    ctx.fillStyle = '#a0ff80';
+    ctx.fillText('🏆 New Best!', cx, y); y += 30;
+  } else {
+    ctx.fillStyle = '#a0c4ff';
+    const diff = bestScore - score;
+    if (diff > 0) {
+      ctx.fillText(`Best: ${bestScore}  (${diff} away)`, cx, y);
+    } else {
+      ctx.fillText(`Best: ${bestScore}`, cx, y);
+    }
+    y += 30;
+  }
+
+  // Daily best
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.font = `${Math.round(W * 0.033)}px system-ui`;
+  ctx.fillText(`Today's best: ${dailyBest}`, cx, y); y += 30;
+
+  // Milestone label
+  if (reachedMilestones.size > 0) {
+    const maxM = Math.max(...reachedMilestones);
+    ctx.fillStyle = '#ffd77a';
+    ctx.font = `bold ${Math.round(W * 0.038)}px system-ui`;
+    ctx.fillText(`Milestone: ${maxM} points!`, cx, y); y += 28;
+  }
+
+  y += 6;
+
+  // Share button
+  const btnW = panelW - 40;
+  const btnH = 44;
+  const btnX = panelX + 20;
+
+  shareBtn = { x: btnX, y, w: btnW, h: btnH };
+  ctx.fillStyle = `hsl(${hue},70%,35%)`;
+  roundRect(btnX, y, btnW, btnH, 10);
+  ctx.fill();
+  ctx.strokeStyle = `hsl(${hue},80%,60%)`;
+  ctx.lineWidth = 1.5;
+  roundRect(btnX, y, btnW, btnH, 10);
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${Math.round(W * 0.042)}px system-ui`;
+  ctx.fillText(`Can you beat ${score}?`, cx, y + 28);
+  y += btnH + 12;
+
+  // Play Again button
+  playAgainBtn = { x: btnX, y, w: btnW, h: 52 };
+  const pulseCTA = 0.85 + 0.15 * Math.sin(ts / 300);
+  ctx.fillStyle = `hsl(${(hue+120)%360},80%,${Math.round(35 * pulseCTA)}%)`;
+  roundRect(btnX, y, btnW, 52, 12);
+  ctx.fill();
+  ctx.strokeStyle = `hsl(${(hue+120)%360},90%,65%)`;
+  ctx.lineWidth = 2;
+  roundRect(btnX, y, btnW, 52, 12);
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = `bold ${Math.round(W * 0.052)}px system-ui`;
+  ctx.fillText('PLAY AGAIN', cx, y + 34);
+}
+
+// ─── Main loop ────────────────────────────────────────────────────────────────
+function loop(ts) {
+  update(ts);
+  draw(ts);
+  requestAnimationFrame(loop);
+}
+
+// Init
+bestEl.textContent = bestScore;
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
